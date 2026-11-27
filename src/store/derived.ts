@@ -1,3 +1,4 @@
+import { useExceptions } from './exceptions'
 import { useMemo } from 'react'
 import { useDemo, useVehicles } from './index'
 import type { ComplianceKind, Depot, Vehicle } from '@/data/types'
@@ -71,6 +72,7 @@ export function useStats() {
 }
 
 export function useBadges() {
+  const exceptions = useExceptions()
   const feed = useDemo((s) => s.feed)
   const threads = useDemo((s) => s.threads)
   const returns = useDemo((s) => s.returns)
@@ -78,5 +80,6 @@ export function useBadges() {
     today: feed.filter((f) => !f.done).length,
     inbox: threads.filter((t) => t.unread).length,
     returns: returns.filter((r) => r.status === 'Waiting').length,
+    reconcile: exceptions.filter((e) => e.kind === 'billing' || e.kind === 'nojob' || e.kind === 'closedStillMaint').length,
   }
 }

@@ -2,7 +2,7 @@
 // Usage: node qa/tour.mjs <outdir> [runs] [width] [height]
 import { chromium } from 'playwright'
 const [out = 'qa/shots/tour', runs = '1', w = '1440', h = '900'] = process.argv.slice(2)
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell' })
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium_headless_shell' })
 const page = await browser.newPage({ viewport: { width: +w, height: +h } })
 const errs = []
 page.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
@@ -13,12 +13,12 @@ await page.reload({ waitUntil: 'networkidle' })
 await page.waitForTimeout(600)
 const state = () => page.evaluate(() => { const t = window.__tour.getState(); return { active: t.active, step: t.step, busy: t.busy } })
 for (let run = 1; run <= +runs; run++) {
-  if (run === 1) await page.getByText('Start the walkthrough').click()
+  if (run === 1) await page.click('[data-tour="start-full-tour"]')
   else {
     // Reset demo from the profile menu, then restart from the ? button
     await page.click('[data-tour="profile"]'); await page.waitForTimeout(300)
     await page.click('[data-tour="reset"]'); await page.waitForTimeout(600)
-    await page.click('[data-tour="help"]')
+    await page.evaluate(() => window.__tour.getState().start('full'))
   }
   for (let i = 0; i < 10; i++) {
     const t0 = Date.now()

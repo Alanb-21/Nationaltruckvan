@@ -72,6 +72,8 @@ export interface Vehicle {
   defects: Defect[]
   vor?: VorInfo
   reservedFor?: string
+  /** date the vehicle came back to the yard, for available vehicles */
+  idleSince?: string
 }
 
 export interface Customer {
@@ -115,6 +117,7 @@ export interface Job {
   source?: 'Driver app' | 'Compliance' | 'Customer' | 'Workshop' | 'Breakdown'
   replacementId?: string
   isNew?: boolean
+  parts?: { item: string; supplier: string; eta: string }
 }
 
 export type FeedKind = 'defect' | 'breakdown' | 'compliance' | 'return' | 'request' | 'message'
@@ -251,4 +254,37 @@ export interface ComplianceRecord {
   kind: ComplianceKind
   due: string
   done: string
+}
+
+/* ---------- Keyloop layer ---------- */
+export type KeyloopRentalStatus = 'On rent' | 'Maintenance agreement' | 'Available' | 'Off fleet'
+
+/** What Keyloop Rental currently records for a vehicle, where it differs from the default reading */
+export interface KeyloopRecord {
+  rental: KeyloopRentalStatus
+  agreementRef?: string
+  customerId?: string
+  /** when the record last changed in Keyloop */
+  since?: string
+  /** physical event that Keyloop has not caught up with (e.g. vehicle returned on this date) */
+  physicalSince?: string
+  jobCard?: { ref: string; status: 'Open' | 'Closed'; at: string }
+  serviceBooked?: boolean
+}
+
+export interface SyncEvent {
+  id: string
+  at: string
+  module: 'Workshop' | 'Rental' | 'Parts' | 'Lease'
+  text: string
+  vehicleId?: string
+  isNew?: boolean
+}
+
+export interface MonthStat {
+  month: string
+  utilisation: number
+  offRoadDays: number
+  idleDays: number
+  holidayWeeks: number
 }

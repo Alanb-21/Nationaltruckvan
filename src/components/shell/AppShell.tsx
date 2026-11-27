@@ -12,6 +12,9 @@ import {
   MoreHorizontal,
   RotateCcw,
   Search,
+  Gauge,
+  GitCompare,
+  Workflow,
   Sparkles,
   Sun,
   Truck,
@@ -28,10 +31,12 @@ import { cn } from '@/lib/format'
 import { TYPE_LABEL } from '@/data/catalog'
 
 export const OPS_NAV = [
+  { to: '/availability', label: 'Availability', icon: Gauge },
+  { to: '/reconcile', label: 'Reconcile', icon: GitCompare, badge: 'reconcile' as const },
   { to: '/today', label: 'Today', icon: Sun, badge: 'today' as const },
   { to: '/fleet', label: 'Fleet', icon: Truck },
-  { to: '/compliance', label: 'Compliance', icon: CalendarClock },
   { to: '/workshop', label: 'Workshop', icon: Wrench },
+  { to: '/compliance', label: 'Compliance', icon: CalendarClock },
   { to: '/live', label: 'Live', icon: MapPinned },
   { to: '/returns', label: 'Returns', icon: Undo2, badge: 'returns' as const },
   { to: '/inbox', label: 'Inbox', icon: Inbox, badge: 'inbox' as const },
@@ -51,7 +56,7 @@ function useResetDemo() {
     useTour.getState().stop()
     useDriver.getState().reset()
     useDemo.getState().resetDemo()
-    navigate('/today')
+    navigate('/availability')
     toast('Demo reset to this morning')
   }
 }
@@ -66,7 +71,7 @@ export function LensSwitcher({ className }: { className?: string }) {
       data-tour="lens"
       className={className}
       value={lens}
-      onChange={(v) => navigate(v === 'ops' ? '/today' : v === 'driver' ? '/driver' : '/portal')}
+      onChange={(v) => navigate(v === 'ops' ? '/availability' : v === 'driver' ? '/driver' : '/portal')}
       options={[
         { value: 'ops', label: <><span className="md:hidden">Ops</span><span className="hidden md:inline">Operations</span></>, tour: 'lens-ops' },
         { value: 'driver', label: 'Driver', tour: 'lens-driver' },
@@ -234,10 +239,10 @@ function Sidebar() {
         ))}
       </nav>
       <div className="mt-auto p-3">
-        <div className="rounded-xl bg-white/[0.04] p-3 text-xs leading-5 text-muted">
-          <div className="font-medium text-ink">Ballycoolin and Douglas</div>
-          Two depots, one live view.
-        </div>
+        <NavLink to="/how-it-works" data-tour="nav-how" className={({ isActive }) => cn('block rounded-xl p-3 text-xs leading-5 text-muted transition-colors hover:bg-white/[0.07]', isActive ? 'bg-white/[0.09]' : 'bg-white/[0.04]')}>
+          <div className="font-medium text-ink">How it works</div>
+          Keyloop stays the core. This sits on top.
+        </NavLink>
       </div>
     </aside>
   )
@@ -266,7 +271,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
             <Search className="h-5 w-5" />
           </button>
         )}
-        <button onClick={start} className="focus-ring flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06] hover:text-ink" aria-label="Start the walkthrough" data-tour="help">
+        <button onClick={() => start('vor')} className="focus-ring flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06] hover:text-ink" aria-label="Start the walkthrough" data-tour="help">
           <CircleHelp className="h-5 w-5" />
         </button>
         <ProfileMenu />
@@ -279,8 +284,8 @@ function BottomTabs() {
   const badges = useBadges()
   const [more, setMore] = useState(false)
   const loc = useLocation()
-  const tabs = [OPS_NAV[0], OPS_NAV[1], OPS_NAV[3], OPS_NAV[6]]
-  const moreItems = [OPS_NAV[2], OPS_NAV[4], OPS_NAV[5], OPS_NAV[7]]
+  const tabs = [OPS_NAV[0], OPS_NAV[1], OPS_NAV[2], OPS_NAV[4]]
+  const moreItems = [OPS_NAV[3], OPS_NAV[5], OPS_NAV[6], OPS_NAV[7], OPS_NAV[8], OPS_NAV[9], { to: '/how-it-works', label: 'How it works', icon: Workflow }]
   const moreActive = moreItems.some((m) => loc.pathname.startsWith(m.to))
   const navigate = useNavigate()
   return (

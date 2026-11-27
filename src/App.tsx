@@ -23,6 +23,9 @@ import { useTour } from '@/tour/tourStore'
 const Router = import.meta.env.VITE_HASH_ROUTER ? HashRouter : BrowserRouter
 
 const Insights = lazy(() => import('@/screens/ops/Insights'))
+const Availability = lazy(() => import('@/screens/ops/Availability'))
+const Reconcile = lazy(() => import('@/screens/ops/Reconcile'))
+const HowItWorks = lazy(() => import('@/screens/ops/HowItWorks'))
 const ArtGallery = lazy(() => import('@/screens/qa/ArtGallery'))
 
 function ScrollReset() {
@@ -59,7 +62,10 @@ export default function App() {
               <AppShell>
                 <Suspense fallback={<div className="p-8 text-muted">Loading</div>}>
                   <Routes>
-                    <Route path="/" element={<Navigate to="/today" replace />} />
+                    <Route path="/" element={<Navigate to="/availability" replace />} />
+                    <Route path="/availability" element={<Availability />} />
+                    <Route path="/reconcile" element={<Reconcile />} />
+                    <Route path="/how-it-works" element={<HowItWorks />} />
                     <Route path="/today" element={<Today />} />
                     <Route path="/fleet" element={<Fleet />} />
                     <Route path="/fleet/:id" element={<VehicleDetail />} />
@@ -73,7 +79,7 @@ export default function App() {
                     <Route path="/insights" element={<Insights />} />
                     <Route path="/driver" element={<DriverApp />} />
                     <Route path="/portal/*" element={<Portal />} />
-                    <Route path="*" element={<Navigate to="/today" replace />} />
+                    <Route path="*" element={<Navigate to="/availability" replace />} />
                   </Routes>
                 </Suspense>
               </AppShell>

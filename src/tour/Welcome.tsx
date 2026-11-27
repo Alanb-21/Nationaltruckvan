@@ -28,7 +28,7 @@ export function Welcome() {
               <Logo className="h-11" />
             </div>
             <h1 className="mt-8 text-[28px] font-semibold leading-[34px] tracking-tight">Fleet Command for National Truck &amp; Van Rental</h1>
-            <p className="mt-3 text-base text-muted">One live view of the whole fleet operation.</p>
+            <p className="mt-3 text-base text-muted">Vehicles off road and sitting idle, pulled together from Keyloop into one live view.</p>
             <div className="mt-8 flex flex-col gap-2.5">
               <Button
                 variant="primary"
@@ -46,13 +46,23 @@ export function Welcome() {
                 variant="secondary"
                 onClick={() => {
                   close()
-                  navigate('/today')
+                  navigate('/availability')
                 }}
               >
                 Explore on my own
               </Button>
             </div>
-            <div className="mt-7 text-2xs uppercase tracking-[0.14em] text-faint">Prepared by MTMN</div>
+            <button
+              className="mt-4 text-sm text-muted underline-offset-4 hover:text-ink hover:underline"
+              data-tour="start-full-tour"
+              onClick={() => {
+                close()
+                useTour.getState().start('full')
+              }}
+            >
+              Or take the full product tour
+            </button>
+            <div className="mt-6 text-2xs uppercase tracking-[0.14em] text-faint">Prepared by MTMN</div>
           </motion.div>
         </motion.div>
       )}

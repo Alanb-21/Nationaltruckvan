@@ -214,11 +214,107 @@ export const STEPS: TourStep[] = [
     },
   },
   {
-    title: 'One system for the whole fleet operation',
-    body: 'Built around how National already works.',
+    title: 'One system for the whole fleet operation, built around how National already works.',
+    body: '',
     route: '/today',
     target: null,
   },
 ]
 
 export { getVehicle }
+
+/* ---------- Martin's walkthrough: off road, idle, and keeping Keyloop straight ---------- */
+function ensureJobCard() {
+  useDemo.getState().openJobCard(TOUR.keyloopDemoId)
+}
+function ensureBillingFixed() {
+  const s = useDemo.getState()
+  const v = getVehicle(TOUR.yardOnRentId)
+  if (s.keyloop[v.id]?.rental === 'On rent') s.fixException('billing', v.id)
+}
+
+export const STEPS_VOR: TourStep[] = [
+  {
+    title: 'Off road and idle, in one view',
+    body: 'Pulled from Keyloop Workshop, Rental, Lease and Parts every 15 minutes. Mechanical, awaiting parts and idle, each counted from the records.',
+    route: '/availability',
+    target: '[data-tour="avail-tiles"]',
+    run: async (c) => {
+      await c.wait(3000)
+    },
+  },
+  {
+    title: 'Why each one is off the road',
+    body: 'Awaiting parts shows the part, the supplier and when it lands. Anything off road without a job card is flagged in red.',
+    route: '/availability',
+    target: '[data-tour="avail-list"]',
+    run: async (c) => {
+      await c.wait(2500)
+    },
+  },
+  {
+    title: 'Idle means not earning',
+    body: 'Every vehicle not on an agreement, longest idle first. Amber at 14 days, red at 30. Tap a vehicle type to see where the idle ones sit.',
+    route: '/availability',
+    target: '[data-tour="avail-list"]',
+    run: async (c) => {
+      await c.wait(1200)
+      await c.tap('[data-tour="avail-tab-idle"]')
+      await c.wait(1500)
+    },
+  },
+  {
+    title: 'Is it seasonal?',
+    body: 'Each month against the same month last year. Busiest into Christmas, a dip after it, and more days off road in August when workshop holidays take two weeks out.',
+    route: '/availability',
+    target: '[data-tour="seasonality"]',
+    run: async (c) => {
+      await c.wait(2500)
+    },
+  },
+  {
+    title: 'A job card moves the rental record',
+    body: 'This van has been off road at a Galway dealer for two days and is still on rent in Keyloop. Open the job card and the agreement moves to a maintenance agreement on its own, so the customer is not billed.',
+    route: `/fleet/${TOUR.keyloopDemoId}`,
+    target: '[data-tour="keyloop-panel"]',
+    run: async (c) => {
+      if (useDemo.getState().keyloop[TOUR.keyloopDemoId]?.jobCard) return
+      await c.wait(2800)
+      await c.tap('[data-tour="open-job-card"]')
+      await c.wait(1800)
+    },
+    ensure: ensureJobCard,
+  },
+  {
+    title: 'The spreadsheet check, done for you',
+    body: 'The checks your team runs in Google Sheets, every 15 minutes. The first van came back to the yard 71 days ago and is still billing. One tap stops it and flags the credit before the customer finds it.',
+    route: '/reconcile',
+    target: '[data-tour="rec-counts"]',
+    run: async (c) => {
+      await c.wait(2400)
+      if (useDemo.getState().keyloop[TOUR.yardOnRentId]?.rental !== 'On rent') return
+      await c.focus('[data-tour="rec-billing-first"]')
+      await c.wait(2400)
+      await c.tap('[data-tour="rec-billing-fix"]')
+      await c.wait(900)
+      await c.focus('[data-tour="rec-counts"]')
+    },
+    ensure: ensureBillingFixed,
+  },
+  {
+    title: 'Keyloop stays where it is',
+    body: 'Nothing is replaced. Start with a nightly export, then move to the Keyloop API or a Snowflake sync when it is worth it. The screens stay the same.',
+    route: '/how-it-works',
+    target: '[data-tour="how-diagram"]',
+    run: async (c) => {
+      await c.wait(2800)
+      await c.focus('[data-tour="how-routes"]')
+    },
+  },
+  {
+    title: 'One view of what is earning and what is not.',
+    body: 'Built on top of Keyloop, around how National already works.',
+    route: '/availability',
+    target: null,
+  },
+]

@@ -19,3 +19,15 @@ One line each, for anything the brief left open.
 - Tabular figures go on every number through the `.num` class. Registrations are left proportional because Inter's tabular set makes hyphens noticeably wider.
 - The nearside diagram shows the vehicle facing left, because the nearside is the left side in Ireland.
 - Commits were made locally after each phase. The branch was pushed to GitHub only when you asked. A private claude.ai page hosts the hash-router build (`VITE_HASH_ROUTER=1 npx vite build --base ./ --outDir dist-artifact`) so it can be viewed without running anything.
+
+## Personalised for Martin (after the 27 November call)
+
+- Availability is now the landing screen. It counts off road for mechanical reasons, off road awaiting parts, and idle (not on an agreement), the two metrics Martin asked for.
+- "Mechanical" covers VOR vehicles without a parts hold plus live breakdowns. Routine servicing is counted separately so it does not inflate the failure number.
+- Seasonality uses 24 months of seeded monthly history (each month against the same month the year before), with workshop holiday weeks shaded, because Martin said staff holidays matter.
+- The Keyloop rental record is modelled per vehicle. Where it disagrees with the yard, Reconcile flags it. Opening a job card today moves the record to a maintenance agreement automatically and logs it in Keyloop activity.
+- An off-road vehicle with no job card is fixed by opening one, because that also moves the rental record. Returned vehicles still on rent are fixed by closing the agreement, and the days are flagged for credit.
+- Service actions (overdue on rent, due while idle) are listed on Reconcile as opportunities. They are left out of the headline "records to fix" count so that number stays about Keyloop being wrong.
+- How it works describes the three connection routes Alan gave on the call (nightly export, Keyloop API, Snowflake) without promising what Keyloop's API allows. With the nightly export, write-backs become one-click tasks for the hire desk.
+- No money figures on the new screens. Idle is shown in vehicles and days.
+- No past client example is shown in the demo. A real one should go in Alan's email.

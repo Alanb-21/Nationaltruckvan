@@ -19,6 +19,8 @@ import type {
   Thread,
   Vehicle,
   VehicleStatus,
+  KeyloopRecord,
+  SyncEvent,
 } from '@/data/types'
 import { DEPOTS, PLACES, damageCharge, EXCESS_KM_RATE, FUEL_RATE_PER_LITRE, REFUEL_SERVICE, TANK_LITRES, COMPLIANCE_LABEL, isFridge } from '@/data/catalog'
 import { NOW, TODAY_KEY, dayOffset, minutesFromNow, daysUntil, fmtTime, fmtDayLong as fmtDayName } from '@/lib/time'
@@ -45,6 +47,8 @@ interface DemoState {
   bookings: Record<string, ComplianceBooking>
   notices: CustomerNotice[]
   swaps: Swap[]
+  keyloop: Record<string, KeyloopRecord>
+  syncLog: SyncEvent[]
   counter: number
 }
 
@@ -72,7 +76,12 @@ interface Actions {
   submitCustomerRequest: (p: { customerId: string; type: string; vehicleId?: string; details: string; date?: string }) => void
   clearNewFlags: () => void
   reportBreakdown: (p: { vehicleId: string; driver: string; place: string; lat: number; lon: number; fault: string }) => string
+  logSync: (e: Omit<SyncEvent, 'id' | 'at'>) => void
+  openJobCard: (vehicleId: string, title?: string) => string
+  fixException: (kind: ExceptionKind, vehicleId: string) => string
 }
+
+export type ExceptionKind = 'billing' | 'nojob' | 'serviceOnRent' | 'idleService' | 'closedStillMaint'
 
 export interface PlannedBooking {
   itemId: string
@@ -100,6 +109,8 @@ function initialState(): DemoState {
     bookings: s.bookings,
     notices: s.notices,
     swaps: s.swaps,
+    keyloop: s.keyloop,
+    syncLog: s.syncLog,
     counter: 1,
   }
 }
@@ -186,6 +197,7 @@ export const useDemo = create<DemoState & Actions>()(
           const prefer = /tail-lift/i.test(title) ? 'Tail-lift' : /fridge|temperature/i.test(title) ? 'Fridge' : undefined
           const tech = pickTech(s.jobs, d, prefer)
           const jobId = `J-${4200 + s.counter}`
+          const rec = keyloopRental(v, s.keyloop, s.jobs)
           set({ counter: s.counter + 1 })
           const job: Job = {
             id: jobId,
@@ -203,6 +215,15 @@ export const useDemo = create<DemoState & Actions>()(
             isNew: true,
           }
           set((st) => ({ jobs: [job, ...st.jobs] }))
+          // A job card opened today moves the Keyloop rental record to a maintenance agreement, no one has to remember to do it.
+          const immediate = (bookedFor ?? dayOffset(0)) <= dayOffset(0)
+          if (immediate && (v.status === 'VOR' || v.status === 'In workshop' || kind === 'Repair' || kind === 'Defect repair')) {
+            const cust = rec.customerId ? customersById[rec.customerId] : undefined
+            set((st) => ({ keyloop: { ...st.keyloop, [v.id]: { ...st.keyloop[v.id], rental: 'Maintenance agreement', since: nowIso(), jobCard: { ref: jobId, status: 'Open', at: nowIso() }, agreementRef: rec.ref, customerId: rec.customerId } } }))
+            get().logSync({ module: 'Workshop', vehicleId: v.id, text: `Job card ${jobId} opened for ${v.reg}.` })
+            if (rec.status === 'On rent')
+              get().logSync({ module: 'Rental', vehicleId: v.id, text: `${rec.ref ?? 'Agreement'} moved to a maintenance agreement automatically.${cust ? ` ${cust.name} not billed for ${v.reg} from ${fmtTime(nowIso())}.` : ''}` })
+          }
           return jobId
         },
 
@@ -231,7 +252,13 @@ export const useDemo = create<DemoState & Actions>()(
             if (stage === 'In bay' || stage === 'QC') status = v.status === 'VOR' ? 'VOR' : 'In workshop'
             if (stage === 'Ready') status = 'In workshop'
             if (status && status !== v.status) patches = { ...patches, [v.id]: { ...patches[v.id], status } }
-            return { jobs, vehiclePatches: patches }
+            let keyloop = s.keyloop
+            let syncLog = s.syncLog
+            if (stage === 'Ready' && keyloop[v.id]?.rental === 'Maintenance agreement') {
+              keyloop = { ...keyloop, [v.id]: { ...keyloop[v.id], jobCard: { ref: job.id, status: 'Closed', at: nowIso() } } }
+              syncLog = [{ id: `sy-${Date.now()}`, at: nowIso(), module: 'Workshop', vehicleId: v.id, text: `Job card ${job.id} closed. ${v.reg} ready to go back out.`, isNew: true }, ...syncLog]
+            }
+            return { jobs, vehiclePatches: patches, keyloop, syncLog }
           }),
 
         dispatchReplacement: (forVehicleId, replacementId, { place, reason, etaMin, jobId, breakdownId }) => {
@@ -241,6 +268,7 @@ export const useDemo = create<DemoState & Actions>()(
           const r = merged(s.vehiclePatches, replacementId)
           const eta = new Date(new Date(nowIso()).getTime() + etaMin * 60000).toISOString()
           get().patchVehicle(replacementId, { status: 'On hire', customerId: v.customerId, site: place, reservedFor: forVehicleId, contract: { kind: 'Short-term rental', ref: `RT-${51200 + s.counter}`, start: dayOffset(0), end: dayOffset(5), annualAllowanceKm: 73000 } })
+          get().logSync({ module: 'Rental', vehicleId: replacementId, text: `${r.reg} put on a replacement agreement for ${v.reg}${v.customerId ? `, ${customersById[v.customerId].name}` : ''}.` })
           set((st) => ({
             swaps: [{ id: id('s'), forVehicleId, replacementId, eta, place, reason, createdAt: nowIso() }, ...st.swaps],
             jobs: jobId ? st.jobs.map((j) => (j.id === jobId ? { ...j, replacementId } : j)) : st.jobs,
@@ -400,17 +428,57 @@ export const useDemo = create<DemoState & Actions>()(
           return bid
         },
 
+        logSync: (e) => set((s) => ({ syncLog: [{ ...e, id: id('sy'), at: nowIso(), isNew: true }, ...s.syncLog] })),
+
+        openJobCard: (vehicleId, title) => {
+          const v = merged(get().vehiclePatches, vehicleId)
+          const existing = get().jobs.find((j) => j.vehicleId === vehicleId && j.stage !== 'Ready')
+          if (existing) return existing.id
+          return get().createJob({ vehicleId, title: title ?? (v.vor ? v.vor.reason.split(',')[0] : 'Diagnostics'), kind: 'Repair', source: 'Workshop', stage: 'Booked', bookedFor: dayOffset(0) })
+        },
+
+        fixException: (kind, vehicleId) => {
+          const s = get()
+          const v = merged(s.vehiclePatches, vehicleId)
+          const rec = keyloopRental(v, s.keyloop, s.jobs)
+          const cust = rec.customerId ? customersById[rec.customerId] : undefined
+          if (kind === 'nojob') {
+            const jobId = get().openJobCard(vehicleId)
+            return `Job card ${jobId} opened`
+          }
+          if (kind === 'billing') {
+            const inWorkshop = v.status === 'In workshop' || v.status === 'VOR'
+            const from = s.keyloop[vehicleId]?.physicalSince
+            const days = from ? Math.max(1, -daysUntil(from)) : 0
+            set((st) => ({ keyloop: { ...st.keyloop, [vehicleId]: { ...st.keyloop[vehicleId], rental: inWorkshop ? 'Maintenance agreement' : 'Available', since: nowIso() } } }))
+            get().logSync({ module: 'Rental', vehicleId, text: `${rec.ref ?? 'Agreement'} for ${v.reg} ${inWorkshop ? 'moved to a maintenance agreement' : 'closed'}${from ? ` from ${from.slice(8, 10)}/${from.slice(5, 7)}` : ''}.${cust && days ? ` ${days} days flagged for credit to ${cust.name} before they find it.` : ''}` })
+            return inWorkshop ? 'Moved to a maintenance agreement' : 'Agreement closed'
+          }
+          if (kind === 'closedStillMaint') {
+            set((st) => ({ keyloop: { ...st.keyloop, [vehicleId]: { ...st.keyloop[vehicleId], rental: 'Available', since: nowIso() } } }))
+            get().logSync({ module: 'Rental', vehicleId, text: `${v.reg} released to available. It can be rented again.` })
+            return 'Released to available'
+          }
+          // service actions: book them in
+          const onRent = kind === 'serviceOnRent'
+          const jobId = get().createJob({ vehicleId, title: 'Service B', kind: 'Service', source: 'Workshop', bookedFor: dayOffset(onRent ? 2 : 1) })
+          set((st) => ({ keyloop: { ...st.keyloop, [vehicleId]: { ...(st.keyloop[vehicleId] ?? { rental: rec.status }), serviceBooked: true } } }))
+          get().logSync({ module: 'Workshop', vehicleId, text: `Service booked for ${v.reg} (${jobId})${onRent ? ', replacement to be matched on the day' : ' while it is idle in the yard'}.` })
+          return `Service booked, ${jobId}`
+        },
+
         clearNewFlags: () =>
           set((s) => ({
             feed: s.feed.map((f) => (f.isNew ? { ...f, isNew: false } : f)),
             jobs: s.jobs.map((j) => (j.isNew ? { ...j, isNew: false } : j)),
             notices: s.notices.map((n) => (n.isNew ? { ...n, isNew: false } : n)),
+            syncLog: s.syncLog.map((e) => (e.isNew ? { ...e, isNew: false } : e)),
           })),
       }
     },
     {
       name: 'ntvr-fleet-command',
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() => localStorage),
       merge: (persisted, current) => {
         const p = persisted as Partial<DemoState> | undefined
@@ -512,3 +580,28 @@ export function placeOf(v: Vehicle) {
 }
 
 export { TOUR, daysUntil }
+
+/* ---------- Keyloop reading ---------- */
+export interface KeyloopView {
+  status: KeyloopRecord['rental']
+  ref?: string
+  customerId?: string
+  since?: string
+  physicalSince?: string
+  jobCard?: KeyloopRecord['jobCard']
+  serviceBooked?: boolean
+}
+/** What Keyloop Rental records for a vehicle: its stored record where one differs, otherwise read from the vehicle and its job cards. */
+export function keyloopRental(v: Vehicle, records: Record<string, KeyloopRecord>, jobs: Job[]): KeyloopView {
+  const rec = records[v.id]
+  const job = jobs.find((j) => j.vehicleId === v.id && j.stage !== 'Ready')
+  let status: KeyloopRecord['rental']
+  if (v.status === 'On hire' || v.status === 'Awaiting collection') status = 'On rent'
+  else if (v.status === 'Defleet') status = 'Off fleet'
+  else if (v.status === 'In workshop') status = 'Maintenance agreement'
+  else if (v.status === 'VOR') status = job ? 'Maintenance agreement' : 'On rent'
+  else status = 'Available'
+  const base: KeyloopView = { status, ref: v.contract?.ref, customerId: v.customerId, jobCard: job ? { ref: job.id, status: 'Open', at: job.createdAt } : undefined }
+  if (!rec) return base
+  return { ...base, status: rec.rental, ref: rec.agreementRef ?? base.ref, customerId: rec.customerId ?? base.customerId, since: rec.since, physicalSince: rec.physicalSince, jobCard: rec.jobCard ?? base.jobCard, serviceBooked: rec.serviceBooked }
+}

@@ -19,6 +19,11 @@ Click the avatar (MB) in the top right, then **Reset demo**. That brings back th
 
 Starting the walkthrough also resets the demo.
 
+## Two walkthroughs
+
+- **Start the walkthrough** on the welcome card (and the **?** button) runs Martin's 8-step story: vehicles off road and idle, seasonality, a job card moving the Keyloop rental record, the reconciliation checks, and how it connects to Keyloop.
+- **Or take the full product tour** under it runs the original 10-step story across the Operations, Driver and Customer views.
+
 ## Restart the walkthrough
 
 Click the **?** button in the top bar at any time. You can also choose **Show welcome** in the profile menu to bring back the welcome card.
@@ -32,7 +37,7 @@ Inside the walkthrough:
 
 The segmented control in the top bar switches between them. All three read and write the same store.
 
-- **Operations**: Martin's command centre. Today, Fleet, Compliance, Workshop, Live, Returns, Inbox and Insights. Press Cmd+K or Ctrl+K to search.
+- **Operations**: Martin's command centre. Availability (the landing screen), Reconcile, Today, Fleet, Workshop, Compliance, Live, Returns, Inbox, Insights and How it works. Press Cmd+K or Ctrl+K to search.
 - **Driver**: the dashboard QR walkaround and breakdown app, shown in an iPhone frame.
 - **Customer**: the portal for Slaney Pharma Logistics.
 
@@ -43,4 +48,5 @@ The segmented control in the top bar switches between them. All three read and w
 - `src/components/vehicles/VehicleArt.tsx`: the vehicle illustration set. `/__art` shows them all side by side.
 - `src/components/IrelandMap.tsx`: the island-of-Ireland map (d3-geo with world-atlas 50m).
 - `src/tour/`: the walkthrough engine and the 10-step story.
-- `qa/`: Playwright scripts for screenshots and repeated tour runs.
+- `src/store/exceptions.ts`: the Keyloop reconciliation checks.
+- `qa/`: Playwright scripts for screenshots and repeated tour runs (`tour-vor.mjs` for Martin's walkthrough, `tour.mjs` for the full tour).

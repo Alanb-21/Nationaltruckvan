@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, CalendarPlus, FileText, MessageSquare, Repeat
 import { Button, Chip, Pill, Sheet, STATUS_TONE, StatusPill, toast } from '@/components/ui'
 import { VehicleArt } from '@/components/vehicles/VehicleArt'
 import { customersById, matchReplacement, placeOf, useDemo, useVehicle, useVehicles } from '@/store'
+import { KeyloopPanel } from './KeyloopPanel'
 import { documentsFor, serviceHistory } from '@/data/seed'
 import { COMPLIANCE_LABEL, DEPOTS, TYPE_LABEL, isHGV } from '@/data/catalog'
 import type { ComplianceKind } from '@/data/types'
@@ -206,6 +207,7 @@ export default function VehicleDetail() {
         </div>
 
         <div className="space-y-4">
+          <KeyloopPanel vehicle={v} />
           <Section title={cust ? 'Customer and contract' : 'Availability'}>
             {cust ? (
               <div className="space-y-3 text-sm">

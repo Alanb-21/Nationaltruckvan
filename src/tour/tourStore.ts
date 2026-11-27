@@ -8,7 +8,8 @@ interface TourState {
   welcome: boolean
   closing: boolean
   finger: { x: number; y: number; tap: number } | null
-  start: () => void
+  script: 'vor' | 'full'
+  start: (script?: 'vor' | 'full') => void
   stop: () => void
   go: (n: number) => void
   setBusy: (b: boolean) => void
@@ -24,11 +25,12 @@ export const useTour = create<TourState>((set, get) => ({
   welcome: false,
   closing: false,
   finger: null,
-  start: () => {
+  script: 'vor',
+  start: (script = 'vor') => {
     // a fresh, seeded morning every time so the script always lines up
     useDemo.getState().resetDemo()
     useDriver.getState().reset()
-    set({ active: true, step: 0, welcome: false, closing: false, busy: false, finger: null })
+    set({ active: true, step: 0, welcome: false, closing: false, busy: false, finger: null, script })
   },
   stop: () => set({ active: false, busy: false, finger: null, closing: false }),
   go: (n) => set({ step: n, finger: null }),

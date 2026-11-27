@@ -5,7 +5,9 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { Logo } from '@/components/Logo'
 import { useDemo } from '@/store'
-import { STEPS, type TourCtx } from './steps'
+import { STEPS as FULL_STEPS, STEPS_VOR, type TourCtx } from './steps'
+
+const stepsFor = (script: 'vor' | 'full') => (script === 'vor' ? STEPS_VOR : FULL_STEPS)
 import { useTour } from './tourStore'
 import { cn } from '@/lib/format'
 
@@ -39,6 +41,8 @@ export function TourHost() {
   const runId = useRef(0)
   const cardRef = useRef<HTMLDivElement>(null)
   const [cardH, setCardH] = useState(220)
+  const script = useTour((x) => x.script)
+  const STEPS = stepsFor(script)
   const s = STEPS[step]
   const isClose = step === STEPS.length - 1
 
@@ -118,7 +122,7 @@ export function TourHost() {
     if (!active) return
     const id = ++runId.current
     const ctx = makeCtx(id)
-    const st = STEPS[step]
+    const st = stepsFor(useTour.getState().script)[step]
     setFocusSel(null)
     useTour.getState().setFinger(null)
     useTour.getState().setBusy(true)
@@ -144,7 +148,8 @@ export function TourHost() {
 
   const go = useCallback(
     (n: number) => {
-      const cur = STEPS[useTour.getState().step]
+      const all = stepsFor(useTour.getState().script)
+      const cur = all[useTour.getState().step]
       if (n > useTour.getState().step) {
         // finish the current step's state instantly so the story stays consistent
         runId.current++
@@ -154,7 +159,7 @@ export function TourHost() {
           /* ignore */
         }
       }
-      useTour.getState().go(Math.max(0, Math.min(STEPS.length - 1, n)))
+      useTour.getState().go(Math.max(0, Math.min(all.length - 1, n)))
     },
     [],
   )
@@ -261,9 +266,10 @@ export function TourHost() {
                 <div className="flex justify-center">
                   <Logo className="h-10" />
                 </div>
-                <h2 className="mt-6 text-2xl font-semibold leading-8">{s.title}, built around how National already works.</h2>
+                <h2 className="mt-6 text-2xl font-semibold leading-8">{s.title}</h2>
+                {s.body && <p className="mt-2 text-base text-muted">{s.body}</p>}
                 <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-                  <Button variant="secondary" onClick={() => useTour.getState().start()} data-tour="restart">
+                  <Button variant="secondary" onClick={() => useTour.getState().start(script)} data-tour="restart">
                     Restart walkthrough
                   </Button>
                   <Button variant="primary" onClick={stop} data-tour="explore">

@@ -19,6 +19,9 @@ import type {
   Vehicle,
   VehicleType,
   VorEpisode,
+  KeyloopRecord,
+  SyncEvent,
+  MonthStat,
 } from './types'
 import { PLACES, damageCharge, isFridge, isHGV, TANK_LITRES, FUEL_RATE_PER_LITRE, REFUEL_SERVICE, EXCESS_KM_RATE } from './catalog'
 import { NOW, at, dayOffset, minutesFromNow } from '@/lib/time'
@@ -86,6 +89,10 @@ export const TOUR = {
   replacementId: 'v-0001',
   returnVanId: 'v-0002',
   returnId: 'r-tour',
+  /** VOR van at a Galway dealer with no job card, still on rent in Keyloop: the job card story */
+  keyloopDemoId: '',
+  /** the longest-running "returned but still billed" vehicle */
+  yardOnRentId: '',
   slaneyId: 'c-slaney',
   driverName: 'Darren Kehoe',
   site: 'Naas',
@@ -280,6 +287,9 @@ export interface Seed {
   vorHistory: VorEpisode[]
   complianceHistory: ComplianceRecord[]
   rechargeHistory: { month: string; total: number; count: number }[]
+  keyloop: Record<string, KeyloopRecord>
+  syncLog: SyncEvent[]
+  monthly: MonthStat[]
 }
 
 export function buildSeed(): Seed {
@@ -820,7 +830,105 @@ export function buildSeed(): Seed {
     })),
   ]
 
+
+  // ---------- Keyloop layer (uses its own random stream so the rest of the seed is unchanged) ----------
+  const r2 = mulberry32(SEED + 4242)
+  const ri = (a: number, b: number) => Math.floor(r2() * (b - a + 1)) + a
+  const used2 = new Set<string>(taken)
+  const jobVehicles = new Set(jobs.map((j) => j.vehicleId))
+  const pick2 = (pred: (v: Vehicle) => boolean) => {
+    const pool = vehicles.filter((v) => !used2.has(v.id) && pred(v))
+    const v = pool[Math.floor(r2() * pool.length)]
+    used2.add(v.id)
+    return v
+  }
+  const PARTS: [RegExp, string, string][] = [
+    [/compressor/i, 'Compressor', 'Thermo King Ireland'],
+    [/gearbox/i, 'Gearbox actuator', 'Scania parts, Cork'],
+    [/tail-lift/i, 'Ram seal kit', 'Dhollandia'],
+    [/windscreen/i, 'Windscreen', 'Volvo Trucks parts'],
+    [/brake/i, 'Front brake caliper', 'Mercedes-Benz parts'],
+  ]
+  for (const j of jobs) {
+    if (j.stage !== 'Awaiting parts') continue
+    const v = byId(j.vehicleId)
+    const m = PARTS.find(([re]) => re.test(j.title))
+    const eta = new Date(v.vor?.eta ?? at(12, 0, 2))
+    eta.setHours(eta.getHours() - 20)
+    if (eta.getTime() < NOW.getTime() + 3 * 3600000) eta.setTime(new Date(at(14, 0)).getTime())
+    if (m) j.parts = { item: m[1], supplier: m[2], eta: eta.toISOString() }
+  }
+  for (const v of vehicles) if (v.status === 'Available') v.idleSince = dayOffset(-Math.round(1 + r2() * r2() * 55))
+
+  // service overdue while out on rent
+  for (let i = 0; i < 9; i++) {
+    const v = pick2((x) => x.status === 'On hire' && x.customerId !== TOUR.slaneyId && !jobVehicles.has(x.id))
+    v.nextService.date = dayOffset(-ri(3, 38))
+  }
+
+  const keyloop: Record<string, KeyloopRecord> = {}
+  const otherCusts = customers.filter((c) => c.id !== TOUR.slaneyId)
+  // returned to the yard, agreement never closed: still billing
+  const yardDays = [71, 23, 9, 4]
+  yardDays.forEach((d, i) => {
+    const v = pick2((x) => x.status === 'Available' && !x.reservedFor && x.type !== 'tail-lift')
+    const c = otherCusts[ri(0, otherCusts.length - 1)]
+    v.idleSince = dayOffset(-d)
+    keyloop[v.id] = { rental: 'On rent', agreementRef: `RT-${ri(40000, 59999)}`, customerId: c.id, since: dayOffset(-d - ri(5, 20)), physicalSince: dayOffset(-d) }
+    if (i === 0) TOUR.yardOnRentId = v.id
+  })
+  // in the workshop with a job card, rental record never moved to a maintenance agreement
+  const inBay = jobs.filter((j) => j.stage === 'In bay' && byId(j.vehicleId).customerId !== TOUR.slaneyId).slice(0, 3)
+  for (const j of inBay) {
+    const v = byId(j.vehicleId)
+    const ref = `RT-${ri(40000, 59999)}`
+    v.contract = { kind: 'Short-term rental', ref, start: dayOffset(-ri(6, 30)), end: dayOffset(ri(3, 20)), annualAllowanceKm: 73000 }
+    keyloop[v.id] = { rental: 'On rent', agreementRef: ref, customerId: v.customerId, since: v.contract.start, physicalSince: j.createdAt.slice(0, 10), jobCard: { ref: j.id, status: 'Open', at: j.createdAt } }
+  }
+  // job card closed, but the rental record still shows a maintenance agreement: lost availability
+  for (let i = 0; i < 2; i++) {
+    const v = pick2((x) => x.status === 'Available' && !x.reservedFor)
+    const closed = dayOffset(-ri(2, 9))
+    v.idleSince = closed
+    keyloop[v.id] = { rental: 'Maintenance agreement', since: dayOffset(-ri(12, 20)), jobCard: { ref: `J-${ri(3900, 4090)}`, status: 'Closed', at: closed } }
+  }
+  TOUR.keyloopDemoId = vorVehicles.find((v) => v.vor!.location === 'Dealer, Galway')!.id
+
+  // what Keyloop moved overnight, as the layer saw it
+  const parted = jobs.find((j) => j.parts && /compressor/i.test(j.title))
+  const syncLog: SyncEvent[] = [
+    ...(parted ? [{ id: 'sy-1', at: at(7, 31), module: 'Parts' as const, text: `${parted.parts!.supplier} confirmed the ${parted.parts!.item.toLowerCase()} for ${byId(parted.vehicleId).reg}. ETA back updated.`, vehicleId: parted.vehicleId }] : []),
+    { id: 'sy-2', at: at(7, 5), module: 'Workshop', text: `${jobs.filter((j) => j.stage === 'Awaiting parts').length} job cards waiting on parts. 2 part ETAs moved overnight.` },
+    { id: 'sy-3', at: at(6, 0), module: 'Rental', text: `Morning check found ${Object.keys(keyloop).length + 2 * vorVehicles.filter((v) => !jobVehicles.has(v.id)).length} records where Keyloop and the yard disagree.` },
+    { id: 'sy-4', at: at(5, 45), module: 'Lease', text: `Nightly import complete: ${vehicles.length.toLocaleString('en-IE')} vehicles, ${jobs.length} job cards, ${vehicles.filter((v) => v.status === 'On hire').length.toLocaleString('en-IE')} agreements.` },
+  ]
+
+  // 24 months of utilisation, off-road and idle days, with staff holiday weeks
+  const UTIL = [74, 75, 79, 82, 84, 86, 88, 87, 85, 86, 92, 94]
+  const OFF = [184, 177, 162, 150, 141, 152, 168, 207, 151, 146, 158, 171]
+  const HOL = [0.5, 0, 0, 1, 0, 0.5, 1, 2, 0, 0.5, 0, 1.5]
+  const monthly: MonthStat[] = []
+  for (let k = 23; k >= 0; k--) {
+    const d = new Date(NOW)
+    d.setDate(1)
+    d.setMonth(d.getMonth() - k)
+    const m = d.getMonth()
+    const lift = k < 12 ? 1.6 : 0
+    const util = Math.round((UTIL[m] + lift + (r2() - 0.5) * 2) * 10) / 10
+    const days = new Date(d.getFullYear(), m + 1, 0).getDate()
+    monthly.push({
+      month: d.toISOString().slice(0, 7),
+      utilisation: util,
+      offRoadDays: Math.round(OFF[m] * (k < 12 ? 0.94 : 1) + (r2() - 0.5) * 18),
+      idleDays: Math.round(((100 - util) / 100) * 1290 * days * 0.55),
+      holidayWeeks: HOL[m],
+    })
+  }
+
   return {
+    keyloop,
+    syncLog,
+    monthly,
     vehicles,
     customers,
     jobs,
