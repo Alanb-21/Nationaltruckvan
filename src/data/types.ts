@@ -74,6 +74,10 @@ export interface Vehicle {
   reservedFor?: string
   /** date the vehicle came back to the yard, for available vehicles */
   idleSince?: string
+  /** forward booking in Keyloop Rental (reservation not yet on an agreement) */
+  nextBooking?: { from: string; customerId: string; ref: string }
+  /** why an available vehicle is not ready to rent */
+  prep?: 'Valet' | 'PDI after service' | 'Damage repair' | 'Defleet review'
 }
 
 export interface Customer {
@@ -117,7 +121,9 @@ export interface Job {
   source?: 'Driver app' | 'Compliance' | 'Customer' | 'Workshop' | 'Breakdown'
   replacementId?: string
   isNew?: boolean
-  parts?: { item: string; supplier: string; eta: string }
+  parts?: { item: string; supplier: string; eta: string; po: string; ordered: string; firstEta: string; slips: number; status: 'On order' | 'Back order' | 'Dispatched' }
+  /** labour hours left on the job card */
+  labourHrs?: number
 }
 
 export type FeedKind = 'defect' | 'breakdown' | 'compliance' | 'return' | 'request' | 'message'
@@ -287,4 +293,30 @@ export interface MonthStat {
   offRoadDays: number
   idleDays: number
   holidayWeeks: number
+}
+
+export type ConnectionMode = 'export' | 'api'
+export type Owner = 'Hire desk' | 'Workshop Dublin' | 'Workshop Cork' | 'Fleet'
+
+export interface Resolution {
+  status: 'done' | 'verified'
+  at: string
+  by: string
+  /** in export mode, verified at this import */
+  verifiedAt?: string
+}
+
+export interface PendingKeyloopChange {
+  id: string
+  kind: 'jobcard'
+  vehicleId: string
+  at: string
+  ref: string
+  title: string
+}
+
+export interface TechLeave {
+  techId: string
+  from: string
+  to: string
 }

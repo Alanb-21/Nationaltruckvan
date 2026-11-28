@@ -104,6 +104,16 @@ export function TourHost() {
         }
         if (!cancelled()) setFocusSel(sel)
       },
+      press: async (sel, action) => {
+        const el = (await waitFor(sel)) as HTMLElement | null
+        if (el) {
+          const r = el.getBoundingClientRect()
+          useTour.getState().setFinger({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+          await wait(600)
+        }
+        action()
+        await wait(300)
+      },
       tap: async (sel, opts) => {
         const el = (await waitFor(sel)) as HTMLElement | null
         if (!el) return
@@ -213,7 +223,7 @@ export function TourHost() {
   const spot = rect && !isClose ? rect : null
 
   return (
-    <div className="fixed inset-0 z-[100]" aria-live="polite">
+    <div className="pointer-events-none fixed inset-0 z-[100]" aria-live="polite" data-tour-root>
       {/* dim with a soft rounded cutout */}
       <svg className="pointer-events-none absolute inset-0 h-full w-full">
         <defs>
@@ -228,13 +238,13 @@ export function TourHost() {
       {/* click blockers around the cutout; the spotlit area stays interactive */}
       {spot ? (
         <>
-          <div className="absolute left-0 right-0 top-0" style={{ height: spot.y }} />
-          <div className="absolute left-0 right-0" style={{ top: spot.y + spot.h, bottom: 0 }} />
-          <div className="absolute left-0" style={{ top: spot.y, height: spot.h, width: spot.x }} />
-          <div className="absolute right-0" style={{ top: spot.y, height: spot.h, left: spot.x + spot.w }} />
+          <div className="pointer-events-auto absolute left-0 right-0 top-0" style={{ height: spot.y }} />
+          <div className="pointer-events-auto absolute left-0 right-0" style={{ top: spot.y + spot.h, bottom: 0 }} />
+          <div className="pointer-events-auto absolute left-0" style={{ top: spot.y, height: spot.h, width: spot.x }} />
+          <div className="pointer-events-auto absolute right-0" style={{ top: spot.y, height: spot.h, left: spot.x + spot.w }} />
         </>
       ) : (
-        <div className="absolute inset-0" />
+        <div className="pointer-events-auto absolute inset-0" />
       )}
 
       {/* scripted tap indicator */}
@@ -253,7 +263,7 @@ export function TourHost() {
       <motion.div
         ref={cardRef}
         data-tour-card
-        className={cn('glass-strong absolute rounded-2xl p-5', isClose && 'text-center')}
+        className={cn('glass-strong pointer-events-auto absolute rounded-2xl p-5', isClose && 'text-center')}
         style={{ width: isClose ? Math.min(460, vw - 24) : cardW }}
         initial={false}
         animate={{ left: isClose ? (vw - Math.min(460, vw - 24)) / 2 : cx, top: isClose ? (vh - cardH) / 2 : cy, opacity: 1 }}

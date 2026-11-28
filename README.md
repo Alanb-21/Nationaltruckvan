@@ -21,8 +21,12 @@ Starting the walkthrough also resets the demo.
 
 ## Two walkthroughs
 
-- **Start the walkthrough** on the welcome card (and the **?** button) runs Martin's 8-step story: vehicles off road and idle, seasonality, a job card moving the Keyloop rental record, the reconciliation checks, and how it connects to Keyloop.
+- **Start the walkthrough** on the welcome card (and the **?** button) runs Martin's 13-step story, a day with the layer on top of Keyloop: the 05:45 import, the morning check, off road and idle in detail, a hire desk case worked in Keyloop, a job card picked up at the next import, the overnight verification, Phase 2 write-back, the vehicle timeline, the 8-week plan and how it connects.
 - **Or take the full product tour** under it runs the original 10-step story across the Operations, Driver and Customer views.
+
+## Phase 1 and Phase 2
+
+The **Keyloop** button in the top bar shows how the demo is connected. Phase 1 (nightly export) is the default. **Simulate tonight's import** confirms fixes marked done and picks up job cards opened in Keyloop. Switch to Phase 2 to see live write-back.
 
 ## Restart the walkthrough
 

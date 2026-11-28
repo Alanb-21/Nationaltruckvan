@@ -21,6 +21,9 @@ import type {
   VehicleStatus,
   KeyloopRecord,
   SyncEvent,
+  ConnectionMode,
+  Resolution,
+  PendingKeyloopChange,
 } from '@/data/types'
 import { DEPOTS, PLACES, damageCharge, EXCESS_KM_RATE, FUEL_RATE_PER_LITRE, REFUEL_SERVICE, TANK_LITRES, COMPLIANCE_LABEL, isFridge } from '@/data/catalog'
 import { NOW, TODAY_KEY, dayOffset, minutesFromNow, daysUntil, fmtTime, fmtDayLong as fmtDayName } from '@/lib/time'
@@ -49,6 +52,12 @@ interface DemoState {
   swaps: Swap[]
   keyloop: Record<string, KeyloopRecord>
   syncLog: SyncEvent[]
+  connection: ConnectionMode
+  resolutions: Record<string, Resolution>
+  pending: PendingKeyloopChange[]
+  lastImport: string
+  imports: number
+  plannedApplied: string[]
   counter: number
 }
 
@@ -59,7 +68,7 @@ interface Actions {
   patchVehicle: (id: string, p: Partial<Vehicle>) => void
   submitDriverReport: (p: { vehicleId: string; driver: string; item: string; fault: string; severity: Defect['severity']; note?: string; photo?: boolean }) => string
   createJobFromFeed: (feedId: string) => string | undefined
-  createJob: (p: { vehicleId: string; title: string; kind: string; source: Job['source']; depot?: Depot; stage?: JobStage; bookedFor?: string }) => string
+  createJob: (p: { vehicleId: string; title: string; kind: string; source: Job['source']; depot?: Depot; stage?: JobStage; bookedFor?: string; id?: string }) => string
   moveJob: (jobId: string, stage: JobStage) => void
   dispatchReplacement: (forVehicleId: string, replacementId: string, opts: { place: string; reason: string; etaMin: number; jobId?: string; breakdownId?: string }) => void
   completeFeed: (feedId: string, label: string) => void
@@ -79,6 +88,11 @@ interface Actions {
   logSync: (e: Omit<SyncEvent, 'id' | 'at'>) => void
   openJobCard: (vehicleId: string, title?: string) => string
   fixException: (kind: ExceptionKind, vehicleId: string) => string
+  setConnection: (c: ConnectionMode) => void
+  resolveCase: (kind: ExceptionKind, vehicleId: string, by: string) => 'done' | 'verified'
+  runImport: () => { verified: number; changes: number }
+  simulateKeyloopJobCard: (vehicleId: string, title?: string) => void
+  applyPlan: (id: string, vehicleIds: string[], date: string, title: string) => void
 }
 
 export type ExceptionKind = 'billing' | 'nojob' | 'serviceOnRent' | 'idleService' | 'closedStillMaint'
@@ -111,6 +125,12 @@ function initialState(): DemoState {
     swaps: s.swaps,
     keyloop: s.keyloop,
     syncLog: s.syncLog,
+    connection: 'export',
+    resolutions: {},
+    pending: [],
+    lastImport: new Date(new Date(NOW).setHours(5, 45, 0, 0)).toISOString(),
+    imports: 0,
+    plannedApplied: [],
     counter: 1,
   }
 }
@@ -190,13 +210,13 @@ export const useDemo = create<DemoState & Actions>()(
           return feedId
         },
 
-        createJob: ({ vehicleId, title, kind, source, depot, stage = 'Booked', bookedFor }) => {
+        createJob: ({ vehicleId, title, kind, source, depot, stage = 'Booked', bookedFor, id: fixedId }) => {
           const s = get()
           const v = merged(s.vehiclePatches, vehicleId)
           const d = depot ?? v.depot
           const prefer = /tail-lift/i.test(title) ? 'Tail-lift' : /fridge|temperature/i.test(title) ? 'Fridge' : undefined
           const tech = pickTech(s.jobs, d, prefer)
-          const jobId = `J-${4200 + s.counter}`
+          const jobId = fixedId ?? `J-${4200 + s.counter}`
           const rec = keyloopRental(v, s.keyloop, s.jobs)
           set({ counter: s.counter + 1 })
           const job: Job = {
@@ -217,12 +237,12 @@ export const useDemo = create<DemoState & Actions>()(
           set((st) => ({ jobs: [job, ...st.jobs] }))
           // A job card opened today moves the Keyloop rental record to a maintenance agreement, no one has to remember to do it.
           const immediate = (bookedFor ?? dayOffset(0)) <= dayOffset(0)
-          if (immediate && (v.status === 'VOR' || v.status === 'In workshop' || kind === 'Repair' || kind === 'Defect repair')) {
+          if (immediate && get().connection === 'api' && (v.status === 'VOR' || v.status === 'In workshop' || kind === 'Repair' || kind === 'Defect repair')) {
             const cust = rec.customerId ? customersById[rec.customerId] : undefined
             set((st) => ({ keyloop: { ...st.keyloop, [v.id]: { ...st.keyloop[v.id], rental: 'Maintenance agreement', since: nowIso(), jobCard: { ref: jobId, status: 'Open', at: nowIso() }, agreementRef: rec.ref, customerId: rec.customerId } } }))
-            get().logSync({ module: 'Workshop', vehicleId: v.id, text: `Job card ${jobId} opened for ${v.reg}.` })
+            get().logSync({ module: 'Workshop', vehicleId: v.id, text: `Job card ${jobId} seen for ${v.reg}, 3 minutes after it was opened.` })
             if (rec.status === 'On rent')
-              get().logSync({ module: 'Rental', vehicleId: v.id, text: `${rec.ref ?? 'Agreement'} moved to a maintenance agreement automatically.${cust ? ` ${cust.name} not billed for ${v.reg} from ${fmtTime(nowIso())}.` : ''}` })
+              get().logSync({ module: 'Rental', vehicleId: v.id, text: `Wrote back to Keyloop: ${rec.ref ?? 'agreement'} moved to a maintenance agreement.${cust ? ` ${cust.name} not billed for ${v.reg} from ${fmtTime(nowIso())}.` : ''}` })
           }
           return jobId
         },
@@ -467,6 +487,60 @@ export const useDemo = create<DemoState & Actions>()(
           return `Service booked, ${jobId}`
         },
 
+        setConnection: (connection) => {
+          set({ connection })
+          get().logSync({ module: 'Lease', text: connection === 'api' ? 'Connection switched to the Keyloop API. Reading every 15 minutes, writing back approved fixes.' : 'Connection switched to the nightly export. Data as of the 05:45 import, fixes go to people as tasks.' })
+        },
+
+        resolveCase: (kind, vehicleId, by) => {
+          const key = `${kind}:${vehicleId}`
+          if (get().connection === 'api') {
+            get().fixException(kind, vehicleId)
+            set((st) => ({ resolutions: { ...st.resolutions, [key]: { status: 'verified', at: nowIso(), by, verifiedAt: nowIso() } } }))
+            return 'verified'
+          }
+          set((st) => ({ resolutions: { ...st.resolutions, [key]: { status: 'done', at: nowIso(), by } } }))
+          return 'done'
+        },
+
+        runImport: () => {
+          const s = get()
+          const done = Object.entries(s.resolutions).filter(([, r]) => r.status === 'done')
+          const at = nowIso()
+          // job cards the workshop opened in Keyloop today arrive with the import
+          for (const p of s.pending) get().createJob({ vehicleId: p.vehicleId, title: p.title, kind: 'Repair', source: 'Workshop', stage: 'Booked', bookedFor: dayOffset(0), id: p.ref })
+          for (const [key] of done) {
+            const [kind, vehicleId] = key.split(':') as [ExceptionKind, string]
+            get().fixException(kind, vehicleId)
+          }
+          set((st) => ({
+            pending: [],
+            lastImport: at,
+            imports: st.imports + 1,
+            resolutions: Object.fromEntries(Object.entries(st.resolutions).map(([k, r]) => [k, r.status === 'done' ? { ...r, status: 'verified' as const, verifiedAt: at } : r])),
+          }))
+          get().logSync({ module: 'Lease', text: `Import complete (simulated overnight run). ${done.length} fixes confirmed in Keyloop${s.pending.length ? `, ${s.pending.length} new job cards picked up` : ''}. Checks re-run.` })
+          return { verified: done.length, changes: s.pending.length }
+        },
+
+        simulateKeyloopJobCard: (vehicleId, title) => {
+          const v = merged(get().vehiclePatches, vehicleId)
+          const t = title ?? (v.vor ? v.vor.reason.split(',')[0] : 'Diagnostics')
+          if (get().connection === 'api') {
+            get().openJobCard(vehicleId, t)
+            return
+          }
+          if (get().pending.some((p) => p.vehicleId === vehicleId)) return
+          set((st) => ({ pending: [...st.pending, { id: id('pk'), kind: 'jobcard', vehicleId, at: nowIso(), ref: `J-${4300 + st.counter}`, title: t }] }))
+        },
+
+        applyPlan: (planId, vehicleIds, date, title) => {
+          if (get().plannedApplied.includes(planId)) return
+          for (const vid of vehicleIds) get().createJob({ vehicleId: vid, title, kind: 'Service', source: 'Workshop', bookedFor: date })
+          set((st) => ({ plannedApplied: [...st.plannedApplied, planId] }))
+          get().logSync({ module: 'Workshop', text: `${vehicleIds.length} services booked for ${date.slice(8, 10)}/${date.slice(5, 7)} from the capacity plan.` })
+        },
+
         clearNewFlags: () =>
           set((s) => ({
             feed: s.feed.map((f) => (f.isNew ? { ...f, isNew: false } : f)),
@@ -478,7 +552,7 @@ export const useDemo = create<DemoState & Actions>()(
     },
     {
       name: 'ntvr-fleet-command',
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => localStorage),
       merge: (persisted, current) => {
         const p = persisted as Partial<DemoState> | undefined
@@ -599,7 +673,8 @@ export function keyloopRental(v: Vehicle, records: Record<string, KeyloopRecord>
   if (v.status === 'On hire' || v.status === 'Awaiting collection') status = 'On rent'
   else if (v.status === 'Defleet') status = 'Off fleet'
   else if (v.status === 'In workshop') status = 'Maintenance agreement'
-  else if (v.status === 'VOR') status = job ? 'Maintenance agreement' : 'On rent'
+  // Keyloop does not move a VOR vehicle off its agreement by itself: it stays on rent until someone changes it
+  else if (v.status === 'VOR') status = 'On rent'
   else status = 'Available'
   const base: KeyloopView = { status, ref: v.contract?.ref, customerId: v.customerId, jobCard: job ? { ref: job.id, status: 'Open', at: job.createdAt } : undefined }
   if (!rec) return base

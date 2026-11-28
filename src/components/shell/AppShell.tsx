@@ -22,6 +22,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { Logo } from '@/components/Logo'
+import { ConnectionControl } from './ConnectionControl'
 import { Avatar, Segmented, Sheet, toast } from '@/components/ui'
 import { VehicleThumb } from '@/components/vehicles/VehicleArt'
 import { useBadges } from '@/store/derived'
@@ -260,9 +261,14 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
       <LensSwitcher className="max-md:[&_button]:px-2.5 max-md:[&_button]:text-[13px]" />
       <div className="ml-auto flex items-center gap-1 md:gap-2">
         {lens === 'ops' && (
+          <div className="hidden md:block">
+            <ConnectionControl />
+          </div>
+        )}
+        {lens === 'ops' && (
           <button onClick={onSearch} className="focus-ring hidden h-9 items-center gap-2 rounded-[12px] bg-white/[0.06] pl-3 pr-2 text-sm text-muted ring-1 ring-inset ring-white/[0.06] hover:text-ink md:flex" data-tour="search">
             <Search className="h-4 w-4" />
-            <span className="w-40 text-left lg:w-52">Search regs, customers, jobs</span>
+            <span className="w-28 text-left xl:w-44">Search</span>
             <kbd className="rounded-md bg-white/[0.08] px-1.5 py-0.5 text-2xs">⌘K</kbd>
           </button>
         )}

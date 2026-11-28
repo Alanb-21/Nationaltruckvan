@@ -15,7 +15,7 @@ const state = () => page.evaluate(() => { const t = window.__tour.getState(); re
 for (let run = 1; run <= +runs; run++) {
   if (run === 1) await page.getByText('Start the walkthrough').click()
   else { await page.click('[data-tour="profile"]'); await page.waitForTimeout(300); await page.click('[data-tour="reset"]'); await page.waitForTimeout(600); await page.click('[data-tour="help"]') }
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 13; i++) {
     const t0 = Date.now()
     await page.waitForTimeout(500)
     let s = await state()
@@ -24,9 +24,9 @@ for (let run = 1; run <= +runs; run++) {
     const info = await page.evaluate(() => ({ title: document.querySelector('[data-tour-card] h2')?.textContent, path: location.pathname }))
     console.log(`run ${run} step ${i + 1}: ${info.title} | ${info.path} | ${((Date.now() - t0) / 1000).toFixed(1)}s${s.busy ? ' STILL BUSY' : ''}${s.step !== i ? ' WRONG STEP' : ''}`)
     if (run === 1) await page.screenshot({ path: `${out}/step-${i + 1}-${w}.png` })
-    if (i < 7) await page.click('[data-tour="tour-next"]')
+    if (i < 12) await page.click('[data-tour="tour-next"]')
   }
-  const st = await page.evaluate(() => { const d = window.__demo.getState(); return { syncEvents: d.syncLog.length, keyloopEdits: Object.keys(d.keyloop).length } })
+  const st = await page.evaluate(() => { const d = window.__demo.getState(); return { connection: d.connection, imports: d.imports, resolutions: Object.values(d.resolutions).map((r) => r.status), planned: d.plannedApplied.length, pending: d.pending.length } })
   console.log('state', JSON.stringify(st))
   await page.click('[data-tour="explore"]'); await page.waitForTimeout(400)
 }

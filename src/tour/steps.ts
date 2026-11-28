@@ -1,11 +1,14 @@
 import { TOUR, getVehicle, useDemo } from '@/store'
 import { planBookings } from '@/store/planning'
 import { useDriver } from './tourStore'
+import { toast } from '@/components/ui'
 import { buildComplianceItems } from './items'
 
 export interface TourCtx {
   focus: (selector: string | null) => Promise<void>
   tap: (selector: string, opts?: { pause?: number }) => Promise<void>
+  /** show a tap on an element, then run an action directly (for menus that open on pointer-down) */
+  press: (selector: string, action: () => void) => Promise<void>
   wait: (ms: number) => Promise<void>
   waitFor: (selector: string, timeout?: number) => Promise<Element | null>
   cancelled: () => boolean
@@ -223,97 +226,198 @@ export const STEPS: TourStep[] = [
 
 export { getVehicle }
 
-/* ---------- Martin's walkthrough: off road, idle, and keeping Keyloop straight ---------- */
-function ensureJobCard() {
-  useDemo.getState().openJobCard(TOUR.keyloopDemoId)
-}
-function ensureBillingFixed() {
+/* ---------- Martin's walkthrough: a day with the layer on top of Keyloop ---------- */
+const yardCase = () => `billing:${TOUR.yardOnRentId}`
+const galwayCase = () => `billing:${TOUR.keyloopDemoId}`
+function ensureYardDone() {
   const s = useDemo.getState()
-  const v = getVehicle(TOUR.yardOnRentId)
-  if (s.keyloop[v.id]?.rental === 'On rent') s.fixException('billing', v.id)
+  if (!s.resolutions[yardCase()]) s.resolveCase('billing', TOUR.yardOnRentId, 'Aoife Kinsella')
+}
+function ensureJobCardInKeyloop() {
+  ensureYardDone()
+  const s = useDemo.getState()
+  const hasJob = s.jobs.some((j) => j.vehicleId === TOUR.keyloopDemoId)
+  if (!hasJob && !s.pending.some((p) => p.vehicleId === TOUR.keyloopDemoId)) s.simulateKeyloopJobCard(TOUR.keyloopDemoId)
+}
+function ensureImported() {
+  ensureJobCardInKeyloop()
+  if (useDemo.getState().imports === 0) useDemo.getState().runImport()
+}
+function ensurePhase2Fix() {
+  ensureImported()
+  const s = useDemo.getState()
+  if (s.connection !== 'api') s.setConnection('api')
+  if (useDemo.getState().resolutions[galwayCase()]?.status !== 'verified') useDemo.getState().resolveCase('billing', TOUR.keyloopDemoId, 'Aoife Kinsella')
 }
 
 export const STEPS_VOR: TourStep[] = [
   {
-    title: 'Off road and idle, in one view',
-    body: 'Pulled from Keyloop Workshop, Rental, Lease and Parts every 15 minutes. Mechanical, awaiting parts and idle, each counted from the records.',
+    title: '05:45: last night’s Keyloop data is in',
+    body: 'Phase 1 runs on reports Keyloop already produces, exported each morning. Every vehicle is matched across Rental, Workshop, Parts and Lease, and checked against telematics.',
+    route: '/availability',
+    target: '[data-tour="connection"]',
+    run: async (c) => {
+      await c.wait(2600)
+      await c.focus('[data-tour="sync-log"]')
+      await c.wait(1500)
+    },
+  },
+  {
+    title: '08:00: the morning check',
+    body: 'Off road for a fault, waiting on parts, and idle with no agreement or booking. Every number has a written definition, so everyone counts the same way.',
     route: '/availability',
     target: '[data-tour="avail-tiles"]',
+    run: async (c) => {
+      await c.wait(1600)
+      await c.tap('[data-tour="defs-toggle"]')
+      await c.focus('[data-tour="defs"]')
+      await c.wait(3200)
+      await c.tap('[data-tour="defs-toggle"]')
+      await c.focus('[data-tour="avail-tiles"]')
+    },
+  },
+  {
+    title: 'Why it is off, and when it is back',
+    body: 'This fridge rigid is waiting on a compressor. The PO, the supplier and both ETA changes come from Keyloop Parts. Expected back is the part date plus the labour left on the job card. The customer already has a replacement.',
+    route: '/availability',
+    target: '[data-tour="avail-list"]',
+    run: async (c) => {
+      await c.wait(1400)
+      await c.tap('[data-tour="avail-parts-row"]')
+      await c.focus('[data-tour="offroad-detail"]')
+      await c.wait(1200)
+    },
+  },
+  {
+    title: 'Idle, and what is stopping it',
+    body: 'Idle means no agreement and no booking in the next 7 days, so vehicles booked out this week are not counted. The rest are split by what is holding them: ready, valet, PDI, damage or a defleet decision.',
+    route: '/availability',
+    target: '[data-tour="avail-list"]',
+    run: async (c) => {
+      await c.wait(1000)
+      await c.tap('[data-tour="avail-tab-idle"]')
+      await c.focus('[data-tour="idle-classes"]')
+      await c.wait(1500)
+      await c.focus('[data-tour="avail-list"]')
+    },
+  },
+  {
+    title: 'A van that came back 71 days ago',
+    body: 'Keyloop still has it on rent. Telematics shows it parked in the Ballycoolin yard since September with no mileage, and the yard check saw it this week. It has been billed through two invoice runs, and the next run is close.',
+    route: `/reconcile?case=billing:${TOUR.yardOnRentId}`,
+    target: '[data-tour="case-evidence"]',
     run: async (c) => {
       await c.wait(3000)
     },
   },
   {
-    title: 'Why each one is off the road',
-    body: 'Awaiting parts shows the part, the supplier and when it lands. Anything off road without a job card is flagged in red.',
-    route: '/availability',
-    target: '[data-tour="avail-list"]',
+    title: 'The hire desk fixes it in Keyloop',
+    body: 'The steps are written out: check it in with the telematics date and mileage, close the agreement, credit the days. Aoife ticks done. Tomorrow’s import confirms it in Keyloop, or the case comes back.',
+    route: `/reconcile?case=billing:${TOUR.yardOnRentId}`,
+    target: '[data-tour="case-steps"]',
     run: async (c) => {
-      await c.wait(2500)
+      if (useDemo.getState().resolutions[yardCase()]) return
+      await c.wait(2800)
+      await c.tap('[data-tour="case-done"]')
+      await c.wait(1400)
     },
+    ensure: ensureYardDone,
   },
   {
-    title: 'Idle means not earning',
-    body: 'Every vehicle not on an agreement, longest idle first. Amber at 14 days, red at 30. Tap a vehicle type to see where the idle ones sit.',
-    route: '/availability',
-    target: '[data-tour="avail-list"]',
-    run: async (c) => {
-      await c.wait(1200)
-      await c.tap('[data-tour="avail-tab-idle"]')
-      await c.wait(1500)
-    },
-  },
-  {
-    title: 'Is it seasonal?',
-    body: 'Each month against the same month last year. Busiest into Christmas, a dip after it, and more days off road in August when workshop holidays take two weeks out.',
-    route: '/availability',
-    target: '[data-tour="seasonality"]',
-    run: async (c) => {
-      await c.wait(2500)
-    },
-  },
-  {
-    title: 'A job card moves the rental record',
-    body: 'This van has been off road at a Galway dealer for two days and is still on rent in Keyloop. Open the job card and the agreement moves to a maintenance agreement on its own, so the customer is not billed.',
+    title: 'The workshop opens a job card in Keyloop',
+    body: 'This van has been off road at a Galway dealer for two days with no job card, still on rent. When the workshop opens one in Keyloop, Phase 1 picks it up at the next import and gives the hire desk a task to move the agreement.',
     route: `/fleet/${TOUR.keyloopDemoId}`,
     target: '[data-tour="keyloop-panel"]',
     run: async (c) => {
-      if (useDemo.getState().keyloop[TOUR.keyloopDemoId]?.jobCard) return
-      await c.wait(2800)
+      const s = useDemo.getState()
+      if (s.jobs.some((j) => j.vehicleId === TOUR.keyloopDemoId) || s.pending.some((p) => p.vehicleId === TOUR.keyloopDemoId)) return
+      await c.wait(2600)
       await c.tap('[data-tour="open-job-card"]')
-      await c.wait(1800)
+      await c.wait(1200)
+      await c.focus('[data-tour="keyloop-panel"]')
     },
-    ensure: ensureJobCard,
+    ensure: ensureJobCardInKeyloop,
   },
   {
-    title: 'The spreadsheet check, done for you',
-    body: 'The checks your team runs in Google Sheets, every 15 minutes. The first van came back to the yard 71 days ago and is still billing. One tap stops it and flags the credit before the customer finds it.',
+    title: 'Next morning: the import checks the work',
+    body: 'The overnight import confirms Aoife’s fix in Keyloop, so that case closes. The new job card arrives, and the Galway van moves onto the hire desk’s list to change the agreement. Here is each person’s list.',
     route: '/reconcile',
-    target: '[data-tour="rec-counts"]',
+    target: '[data-tour="connection"]',
     run: async (c) => {
+      if (useDemo.getState().imports === 0) {
+        await c.wait(1800)
+        await c.press('[data-tour="connection"]', () => {
+          const r = useDemo.getState().runImport()
+          toast(`Overnight import: ${r.verified} fix confirmed in Keyloop, ${r.changes} new job card`)
+        })
+        await c.wait(1200)
+      }
+      await c.tap('[data-tour="rec-by-person"]')
+      await c.focus('[data-tour="rec-people"]')
+      await c.wait(1200)
+    },
+    ensure: ensureImported,
+  },
+  {
+    title: 'Phase 2: no task needed',
+    body: 'Switch the demo to Phase 2. With API access the same case is handled for you: approve it and the agreement moves to a maintenance agreement in Keyloop, logged with who approved it and when.',
+    route: `/reconcile?case=billing:${TOUR.keyloopDemoId}`,
+    target: '[data-tour="case-steps"]',
+    run: async (c) => {
+      if (useDemo.getState().resolutions[galwayCase()]?.status === 'verified') return
+      if (useDemo.getState().connection !== 'api') {
+        await c.wait(1600)
+        await c.press('[data-tour="connection"]', () => {
+          useDemo.getState().setConnection('api')
+          toast('Phase 2: Keyloop API, live with write-back')
+        })
+        await c.wait(1200)
+      }
+      await c.focus('[data-tour="case-steps"]')
       await c.wait(2400)
-      if (useDemo.getState().keyloop[TOUR.yardOnRentId]?.rental !== 'On rent') return
-      await c.focus('[data-tour="rec-billing-first"]')
+      await c.tap('[data-tour="case-done"]')
+      await c.wait(700)
+      await c.focus('[data-tour="rec-verified"]')
+    },
+    ensure: ensurePhase2Fix,
+  },
+  {
+    title: 'Every vehicle’s story in one place',
+    body: 'Rental, Workshop, Parts, telematics and what the layer did, on one timeline. This is the record that settles a dispute months later.',
+    route: `/fleet/${TOUR.keyloopDemoId}`,
+    target: '[data-tour="vehicle-timeline"]',
+    run: async (c) => {
+      await c.wait(3000)
+    },
+  },
+  {
+    title: 'Plan the next 8 weeks',
+    body: 'Last year says December is the peak, and six technicians are off over Christmas. The plan shows the weeks that will not fit and books the services due then into earlier weeks with room, idle vehicles first.',
+    route: '/availability',
+    target: '[data-tour="plan"]',
+    run: async (c) => {
+      if (useDemo.getState().plannedApplied.length) return
       await c.wait(2400)
-      await c.tap('[data-tour="rec-billing-fix"]')
+      await c.focus('[data-tour="plan-action"]')
+      await c.wait(1600)
+      await c.tap('[data-tour="plan-apply"]')
       await c.wait(900)
-      await c.focus('[data-tour="rec-counts"]')
+      await c.focus('[data-tour="plan"]')
     },
-    ensure: ensureBillingFixed,
   },
   {
-    title: 'Keyloop stays where it is',
-    body: 'Nothing is replaced. Start with a nightly export, then move to the Keyloop API or a Snowflake sync when it is worth it. The screens stay the same.',
+    title: 'How it connects to Keyloop',
+    body: 'Phase 1 runs on the reports you already export, with nothing changed in Keyloop. Phase 2 adds live reads and write-back once API access is agreed. The screens and the routine stay the same.',
     route: '/how-it-works',
-    target: '[data-tour="how-diagram"]',
+    target: '[data-tour="how-day"]',
     run: async (c) => {
-      await c.wait(2800)
-      await c.focus('[data-tour="how-routes"]')
+      await c.wait(3000)
+      await c.focus('[data-tour="how-phases"]')
     },
   },
   {
-    title: 'One view of what is earning and what is not.',
-    body: 'Built on top of Keyloop, around how National already works.',
+    title: 'Every vehicle accounted for, every morning.',
+    body: 'On top of Keyloop, built around how National already works.',
     route: '/availability',
     target: null,
   },

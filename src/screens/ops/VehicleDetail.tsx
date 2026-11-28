@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowLeft, CalendarPlus, FileText, MessageSquare, Repeat
 import { Button, Chip, Pill, Sheet, STATUS_TONE, StatusPill, toast } from '@/components/ui'
 import { VehicleArt } from '@/components/vehicles/VehicleArt'
 import { customersById, matchReplacement, placeOf, useDemo, useVehicle, useVehicles } from '@/store'
-import { KeyloopPanel } from './KeyloopPanel'
+import { KeyloopPanel, VehicleTimeline } from './KeyloopPanel'
 import { documentsFor, serviceHistory } from '@/data/seed'
 import { COMPLIANCE_LABEL, DEPOTS, TYPE_LABEL, isHGV } from '@/data/catalog'
 import type { ComplianceKind } from '@/data/types'
@@ -133,6 +133,7 @@ export default function VehicleDetail() {
 
       <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-4 px-4 md:px-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
+          <VehicleTimeline vehicle={v} />
           <Section title="Compliance">
             <div className="relative mb-6 mt-8 h-14">
               <div className="absolute inset-x-0 top-6 h-px bg-white/[0.1]" />

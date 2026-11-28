@@ -22,6 +22,7 @@ import type {
   KeyloopRecord,
   SyncEvent,
   MonthStat,
+  TechLeave,
 } from './types'
 import { PLACES, damageCharge, isFridge, isHGV, TANK_LITRES, FUEL_RATE_PER_LITRE, REFUEL_SERVICE, EXCESS_KM_RATE } from './catalog'
 import { NOW, at, dayOffset, minutesFromNow } from '@/lib/time'
@@ -288,6 +289,7 @@ export interface Seed {
   complianceHistory: ComplianceRecord[]
   rechargeHistory: { month: string; total: number; count: number }[]
   keyloop: Record<string, KeyloopRecord>
+  techLeave: TechLeave[]
   syncLog: SyncEvent[]
   monthly: MonthStat[]
 }
@@ -856,9 +858,24 @@ export function buildSeed(): Seed {
     const eta = new Date(v.vor?.eta ?? at(12, 0, 2))
     eta.setHours(eta.getHours() - 20)
     if (eta.getTime() < NOW.getTime() + 3 * 3600000) eta.setTime(new Date(at(14, 0)).getTime())
-    if (m) j.parts = { item: m[1], supplier: m[2], eta: eta.toISOString() }
+    if (m) {
+      const slips = /compressor/i.test(j.title) ? 2 : /gearbox/i.test(j.title) ? 1 : 0
+      const first = new Date(eta)
+      first.setDate(first.getDate() - slips * 2)
+      j.parts = {
+        item: m[1],
+        supplier: m[2],
+        eta: eta.toISOString(),
+        po: `PO-${ri(70100, 70990)}`,
+        ordered: j.createdAt.slice(0, 10),
+        firstEta: first.toISOString(),
+        slips,
+        status: /compressor/i.test(j.title) ? 'Dispatched' : /gearbox/i.test(j.title) ? 'Back order' : 'On order',
+      }
+    }
   }
   for (const v of vehicles) if (v.status === 'Available') v.idleSince = dayOffset(-Math.round(1 + r2() * r2() * 55))
+  for (const j of jobs) if (j.stage !== 'Ready') j.labourHrs = j.stage === 'QC' ? 1 : ri(2, 9)
 
   // service overdue while out on rent
   for (let i = 0; i < 9; i++) {
@@ -893,13 +910,42 @@ export function buildSeed(): Seed {
     keyloop[v.id] = { rental: 'Maintenance agreement', since: dayOffset(-ri(12, 20)), jobCard: { ref: `J-${ri(3900, 4090)}`, status: 'Closed', at: closed } }
   }
   TOUR.keyloopDemoId = vorVehicles.find((v) => v.vor!.location === 'Dealer, Galway')!.id
+  // VOR vehicles already in our workshop were moved to maintenance agreements properly
+  for (const v of vorVehicles) {
+    const j = jobs.find((x) => x.vehicleId === v.id)
+    if (j) keyloop[v.id] = { rental: 'Maintenance agreement', agreementRef: v.contract?.ref, customerId: v.customerId, since: v.vor!.since, jobCard: { ref: j.id, status: 'Open', at: j.createdAt } }
+  }
+
+  // forward bookings and prep on available vehicles: not every vehicle in the yard is truly idle
+  const avail = vehicles.filter((v) => v.status === 'Available' && !v.reservedFor && !keyloop[v.id])
+  for (const v of avail) {
+    const x = r2()
+    if (x < 0.18) v.nextBooking = { from: dayOffset(ri(1, 9)), customerId: otherCusts[ri(0, otherCusts.length - 1)].id, ref: `RS-${ri(20000, 29999)}` }
+    else if (x < 0.27) v.prep = 'Valet'
+    else if (x < 0.32) v.prep = 'PDI after service'
+    else if (x < 0.36) v.prep = 'Damage repair'
+    else if (v.year <= 2020 && x < 0.5) v.prep = 'Defleet review'
+  }
+
+  // technician leave: two short absences soon, and half the workshop off over Christmas
+  const xmas = new Date(NOW.getFullYear(), 11, 22)
+  if (xmas.getTime() < NOW.getTime()) xmas.setFullYear(xmas.getFullYear() + 1)
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const xmasEnd = new Date(xmas)
+  xmasEnd.setDate(xmasEnd.getDate() + 11)
+  const techLeave: TechLeave[] = [
+    ...['t-gary', 't-paul', 't-tomasz', 't-shane', 't-donal', 't-piotr'].map((techId) => ({ techId, from: iso(xmas), to: iso(xmasEnd) })),
+    { techId: 't-niall', from: dayOffset(9), to: dayOffset(13) },
+    { techId: 't-eoin', from: dayOffset(9), to: dayOffset(13) },
+    { techId: 't-kieran', from: dayOffset(16), to: dayOffset(20) },
+  ]
 
   // what Keyloop moved overnight, as the layer saw it
   const parted = jobs.find((j) => j.parts && /compressor/i.test(j.title))
   const syncLog: SyncEvent[] = [
     ...(parted ? [{ id: 'sy-1', at: at(7, 31), module: 'Parts' as const, text: `${parted.parts!.supplier} confirmed the ${parted.parts!.item.toLowerCase()} for ${byId(parted.vehicleId).reg}. ETA back updated.`, vehicleId: parted.vehicleId }] : []),
     { id: 'sy-2', at: at(7, 5), module: 'Workshop', text: `${jobs.filter((j) => j.stage === 'Awaiting parts').length} job cards waiting on parts. 2 part ETAs moved overnight.` },
-    { id: 'sy-3', at: at(6, 0), module: 'Rental', text: `Morning check found ${Object.keys(keyloop).length + 2 * vorVehicles.filter((v) => !jobVehicles.has(v.id)).length} records where Keyloop and the yard disagree.` },
+    { id: 'sy-3', at: at(6, 0), module: 'Rental', text: `Morning check found ${yardDays.length + inBay.length + 2 + vorVehicles.filter((v) => !jobVehicles.has(v.id)).length} records where Keyloop and the yard disagree.` },
     { id: 'sy-4', at: at(5, 45), module: 'Lease', text: `Nightly import complete: ${vehicles.length.toLocaleString('en-IE')} vehicles, ${jobs.length} job cards, ${vehicles.filter((v) => v.status === 'On hire').length.toLocaleString('en-IE')} agreements.` },
   ]
 
@@ -926,6 +972,7 @@ export function buildSeed(): Seed {
   }
 
   return {
+    techLeave,
     keyloop,
     syncLog,
     monthly,

@@ -31,3 +31,14 @@ One line each, for anything the brief left open.
 - How it works describes the three connection routes Alan gave on the call (nightly export, Keyloop API, Snowflake) without promising what Keyloop's API allows. With the nightly export, write-backs become one-click tasks for the hire desk.
 - No money figures on the new screens. Idle is shown in vehicles and days.
 - No past client example is shown in the demo. A real one should go in Alan's email.
+
+## Second pass for Martin (more depth)
+
+- The demo starts in Phase 1 (nightly export), because that is what can run on day one without Keyloop changes. Phase 2 is one click away and the walkthrough switches to it.
+- In Phase 1 the layer never changes Keyloop. People make the fix in Keyloop and tick done, and the next import confirms it. Buttons that stand in for actions in Keyloop (for example "Workshop opens the job card in Keyloop") are labelled as demo controls.
+- Keyloop does not move a VOR vehicle off its agreement by itself, so a VOR vehicle with no maintenance agreement reads as "on rent". That is what turns a new job card into a hire desk task in Phase 1.
+- "In the yard" is backed by telematics (inside the depot geofence, ignition off, no mileage) and a weekly yard check. The demo assumes trackers are fitted. If some are not, the yard check carries it.
+- The exact Keyloop menu paths are not known, so steps are written in plain terms ("open the agreement, check it in, close it") rather than naming screens.
+- Expected back is part ETA plus labour left (7.5-hour days) plus QC, rounded to midday or 16:00. Where there is no job card, the dealer's estimate is shown and marked as not on a job card.
+- Workshop capacity is 12 technicians, 7.5 hours a day at 85% productive, less leave and weekday Irish bank holidays (St Stephen's Day on a Saturday moves to the Monday). Services take 2.5 hours, 13-week inspections 1.5 hours, other compliance checks an hour each.
+- Demand for the next 8 weeks is today's on-hire count scaled by last year's utilisation for that month. Parcel and retail types get a small extra uplift at the peak.
